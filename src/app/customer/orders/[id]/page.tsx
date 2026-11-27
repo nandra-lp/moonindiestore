@@ -14,13 +14,13 @@ import {
   listDetailByOrder,
   listProduksiByOrder,
   listTrackingByOrder,
-  submitPaymentProof,
   type WithDocId,
 } from "@/lib/db";
 import { COLLECTIONS } from "@/lib/firebase/collections";
 import {
   MAX_BUKTI_PEMBAYARAN_BYTES,
   deletePaymentProofForOrder,
+  finalizePaymentProof,
   uploadBuktiPembayaran,
   validasiBuktiPembayaran,
 } from "@/lib/payment-proof-client";
@@ -52,6 +52,7 @@ function DetailInner() {
   const [denied, setDenied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [deletingProof, setDeletingProof] = useState(false);
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [uploadingProof, setUploadingProof] = useState(false);
   const [proofError, setProofError] = useState<string | null>(null);
@@ -104,13 +105,13 @@ function DetailInner() {
           await hapusFileStorage(d.desain_path).catch(() => {});
           await deleteDocById(COLLECTIONS.detail_order, d.id);
         }),
-        deletePaymentProofForOrder(
-          order.id,
-          order.bukti_pembayaran_url,
-          order.bukti_pembayaran_path,
-          firebaseUser
-        ),
       ]);
+      await deletePaymentProofForOrder(
+        order.id,
+        order.bukti_pembayaran_url,
+        order.bukti_pembayaran_path,
+        firebaseUser
+      );
       await deleteDocById(COLLECTIONS.orders, order.id);
       router.push("/customer/orders");
     } catch (err) {
@@ -135,7 +136,6 @@ function DetailInner() {
     setProofSuccess(null);
     setProofProgress(0);
     const form = event.currentTarget;
-    let hasUploadedProof = uploadedProof?.file === proofFile;
     try {
       let proof =
         uploadedProof?.file === proofFile ? uploadedProof.proof : null;
@@ -149,11 +149,10 @@ function DetailInner() {
         (status) => setProofStage(status)
       );
         setUploadedProof({ file: proofFile, proof });
-        hasUploadedProof = true;
       }
 
       setProofStage("saving");
-      await submitPaymentProof(order.id, proof);
+      await finalizePaymentProof(order.id, proof.path, firebaseUser);
       setOrder({
         ...order,
         status_pembayaran: "bukti_dikirim",
@@ -172,14 +171,12 @@ function DetailInner() {
         typeof err.code === "string"
           ? err.code
           : "";
-      if (code === "permission-denied" && hasUploadedProof) {
+      if (code === "forbidden") {
         setProofError(
-          "File sudah terunggah, tetapi Firestore menolak penyimpanan status pembayaran. Periksa status pesanan dan aturan Firestore; setelah diperbaiki, kirim ulang untuk menyimpan status tanpa mengunggah file lagi."
+          "Akses ditolak. Pastikan akun Anda terverifikasi dan pesanan ini masih dapat menerima bukti pembayaran."
         );
-      } else if (code === "permission-denied") {
-        setProofError(
-          "Firestore menolak perubahan. Pastikan pesanan berstatus diproses, akun customer terverifikasi, dan aturan Firestore terbaru sudah dipublikasikan."
-        );
+      } else if (code === "order-not-payable") {
+        setProofError("Pesanan sudah tidak dapat menerima bukti pembayaran. Muat ulang halaman untuk melihat status terbaru.");
       } else if (
         code === "network-request-failed" ||
         code === "request-timeout" ||
@@ -196,6 +193,45 @@ function DetailInner() {
     } finally {
       setUploadingProof(false);
       setProofStage(null);
+    }
+  }
+
+  async function hapusBuktiPembayaran() {
+    if (
+      !order ||
+      !firebaseUser ||
+      order.bukti_pembayaran_url !== "supabase:private" ||
+      order.status_pembayaran === "terverifikasi" ||
+      deletingProof
+    ) {
+      return;
+    }
+    if (!confirm("Hapus bukti pembayaran ini? Anda dapat mengunggah bukti pengganti setelahnya.")) return;
+
+    setDeletingProof(true);
+    setProofError(null);
+    setProofSuccess(null);
+    try {
+      await deletePaymentProofForOrder(
+        order.id,
+        order.bukti_pembayaran_url,
+        order.bukti_pembayaran_path,
+        firebaseUser
+      );
+      setOrder({
+        ...order,
+        status_pembayaran: "menunggu",
+        bukti_pembayaran_url: null,
+        bukti_pembayaran_path: null,
+      });
+      setProofSuccess("Bukti pembayaran berhasil dihapus.");
+      setUploadedProof(null);
+    } catch (err) {
+      setProofError(
+        err instanceof Error ? err.message : "Gagal menghapus bukti pembayaran."
+      );
+    } finally {
+      setDeletingProof(false);
     }
   }
 
@@ -442,26 +478,10 @@ function DetailInner() {
                 </p>
               </div>
 
-              {order.bukti_pembayaran_url && order.bukti_pembayaran_url !== "supabase:private" && (
-                <p className="mt-3 text-sm">
-                  <a
-                    href={order.bukti_pembayaran_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-medium text-cyan underline underline-offset-2"
-                  >
-                    Lihat bukti pembayaran yang dikirim
-                  </a>
-                  {order.status_pembayaran === "bukti_dikirim" && (
-                    <span className="ml-2 text-zinc-500">Menunggu pemeriksaan admin.</span>
-                  )}
-                </p>
-              )}
-              {order.bukti_pembayaran_url === "supabase:private" && (
+              {order.bukti_pembayaran_url && (
                 <div className="mt-3 text-sm">
                   <PaymentProofLink
                     orderId={order.id}
-                    proofUrl={order.bukti_pembayaran_url}
                     className="font-medium text-cyan underline underline-offset-2"
                   >
                     Lihat bukti pembayaran yang dikirim
@@ -469,6 +489,16 @@ function DetailInner() {
                   {order.status_pembayaran === "bukti_dikirim" && (
                     <span className="ml-2 text-zinc-500">Menunggu pemeriksaan admin.</span>
                   )}
+                  {order.bukti_pembayaran_url === "supabase:private" && (
+                      <button
+                        type="button"
+                        onClick={hapusBuktiPembayaran}
+                        disabled={deletingProof || uploadingProof}
+                        className="ml-3 font-medium text-magenta underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {deletingProof ? "Menghapus…" : "Hapus bukti"}
+                      </button>
+                    )}
                 </div>
               )}
 

@@ -117,27 +117,6 @@ service cloud.firestore {
         ]);
     }
 
-    function customerSubmitPaymentProof(orderId) {
-      return isCustomer()
-        && customerEmailVerified()
-        && pelangganMilikSaya(resource.data.id_pelanggan)
-        && resource.data.get('uid_pelanggan', null) == myUid()
-        && resource.data.get('order_siap', true) == true
-        && resource.data.get('metode_pembayaran', null) in ['bca', 'qris']
-        && resource.data.status_order == 'diproses'
-        && resource.data.get('status_pembayaran', null) in ['menunggu', 'bukti_dikirim']
-        && request.resource.data.status_pembayaran == 'bukti_dikirim'
-        && request.resource.data.bukti_pembayaran_path
-          == 'bukti-pembayaran/' + orderId + '/' + myUid()
-        && request.resource.data.get('bukti_pembayaran_url', null) is string
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status_pembayaran',
-          'bukti_pembayaran_url',
-          'bukti_pembayaran_path',
-          'updatedAt'
-        ]);
-    }
-
     function adminOrderUpdate(orderId) {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       return isAdmin()
@@ -218,8 +197,7 @@ service cloud.firestore {
           && request.resource.data.bukti_pembayaran_path == null
           && request.resource.data.waktu_pembayaran == null);
       allow update: if adminOrderUpdate(id)
-        || customerCompleteOrderSetup()
-        || customerSubmitPaymentProof(id);
+        || customerCompleteOrderSetup();
       allow delete: if isAdmin()
         || (orderMilikCustomerWrite(id)
           && resource.data.status_order == 'menunggu');

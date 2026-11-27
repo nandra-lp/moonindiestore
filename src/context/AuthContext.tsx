@@ -5,7 +5,7 @@
 // - Customer: register/login mandiri lewat /register dan /login.
 // - Admin/Owner: akun dibuat via script seed (scripts/seed-users.mjs), login lewat /login yang sama.
 // - Role dibaca dari collection `users` (doc id = uid). Cookie ringan `mis_role`
-//   diset untuk optimistic check di proxy.ts (tidak untuk otorisasi final).
+//   diset untuk optimistic check. Otorisasi tetap di Firestore Rules.
 
 import {
   createContext,

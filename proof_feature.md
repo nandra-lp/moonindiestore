@@ -4,7 +4,7 @@
 
 Fitur ini menyimpan **bukti pembayaran saja** di bucket privat Supabase Storage. Data order tetap berada di Cloud Firestore. Gambar produk, desain custom, dan file lain tetap menggunakan Firebase Storage seperti sebelumnya.
 
-Bucket yang digunakan bernama `payment-proofs`. Migration `supabase/migrations/20261110220000_create_private_payment_proofs_bucket.sql` membuat bucket privat dengan batas 5 MB dan MIME type JPG, PNG, serta WebP. Migration sudah diterapkan ke proyek Supabase.
+Bucket yang digunakan bernama `payment-proofs`. Migration `supabase/migrations/20261110220000_create_private_payment_proofs_bucket.sql` mengonfigurasi bucket privat dengan batas 5 MB dan MIME type JPG, PNG, serta WebP. Status bucket pada project Supabase perlu diverifikasi saat deployment.
 
 ## Alur unggah
 
@@ -14,10 +14,10 @@ Bucket yang digunakan bernama `payment-proofs`. Migration `supabase/migrations/2
    - pengguna memiliki role `customer` dan email terverifikasi jika diwajibkan oleh profil;
    - order tersebut milik pengguna;
    - order berstatus `diproses`, siap diproses, memakai metode BCA/QRIS, dan pembayaran belum terverifikasi.
-4. Server membuat signed upload URL Supabase untuk object key `bukti-pembayaran/{orderId}/{firebaseUid}`. Browser mengunggah file langsung ke URL tersebut; service-role key tidak pernah dikirim ke browser.
-5. Setelah unggah selesai, aplikasi menyimpan `status_pembayaran: "bukti_dikirim"` beserta object path di Firestore. Field `bukti_pembayaran_url` berisi penanda `supabase:private`, bukan URL publik.
+4. Server membuat signed upload URL Supabase untuk object key unik `bukti-pembayaran/{orderId}/{firebaseUid}/{uploadId}` tanpa upsert. Browser mengunggah file langsung ke URL tersebut; service-role key tidak pernah dikirim ke browser.
+5. Setelah unggah selesai, aplikasi memanggil Route Handler Next.js dengan Firebase ID token. Server memeriksa objek di bucket, memvalidasi ulang kepemilikan dan status order, lalu menyimpan `status_pembayaran: "bukti_dikirim"`, path objek, dan penanda `supabase:private` ke Firestore. Client tidak dapat mengubah metadata pembayaran langsung.
 
-Jika upload berhasil tetapi penyimpanan Firestore gagal, file tetap berada di Supabase. Customer dapat mencoba menyimpan ulang tanpa harus mengunggah file kembali selama halaman belum ditutup.
+Jika upload berhasil tetapi finalisasi Firestore gagal, file tetap berada di Supabase. Customer dapat mencoba finalisasi kembali tanpa mengunggah ulang selama halaman masih terbuka.
 
 ## Akses dan penghapusan
 
@@ -25,35 +25,32 @@ Jika upload berhasil tetapi penyimpanan Firestore gagal, file tetap berada di Su
 - Customer hanya dapat meminta URL baca untuk bukti order miliknya.
 - Admin dan owner dapat meminta URL baca untuk memeriksa bukti.
 - Endpoint baca menerbitkan signed URL dengan masa berlaku 60 detik.
-- Penghapusan bukti Supabase dilakukan melalui server setelah pemeriksaan role dan order. Ketika order lama masih menunjuk Firebase Storage, proses penghapusan tetap memakai Firebase seperti sebelumnya.
+- Customer dapat menghapus bukti Supabase yang belum terverifikasi untuk order miliknya; server membersihkan metadata Firestore dan objek Storage.
+- Setiap upload menggunakan object key unik dan tidak dapat menimpa bukti sebelumnya menggunakan signed URL yang sama. Setelah bukti baru difinalisasi, server membersihkan versi lama pada order tersebut.
+- Penghapusan order menunggu keberhasilan penghapusan bukti Supabase. Ketika order lama masih menunjuk Firebase Storage, proses penghapusan tetap memakai Firebase seperti sebelumnya.
 - Bukti Firebase yang sudah tersimpan tetap dapat dibuka melalui URL lama. Bukti lama tidak dipindahkan otomatis.
 
 ## Konfigurasi environment
 
-Set variabel berikut untuk aplikasi dan Firebase Cloud Functions:
+Set variabel berikut di environment aplikasi Next.js. Kredensial server tidak boleh tersedia di bundle browser:
 
 | Variabel | Penggunaan | Rahasia? |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Header API untuk unggah menggunakan signed URL di browser | Tidak; publishable/anon key |
-| `PAYMENT_PROOF_API_BASE_URL` | URL Firebase Cloud Function `paymentProofApi`, dipakai proxy server Next.js | Bukan rahasia |
-| `SUPABASE_URL` | Parameter Firebase Functions untuk URL proyek Supabase | Bukan rahasia |
-| `SUPABASE_SERVICE_ROLE_KEY` | Firebase Secret untuk akses Supabase Storage | **Ya — Firebase Secret saja** |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Header API untuk unggah dengan signed URL di browser | Tidak; publishable/anon key |
+| `SUPABASE_URL` | URL project Supabase untuk Next.js server | Tidak |
+| `SUPABASE_SERVICE_ROLE_KEY` | Akses Supabase Storage dari Next.js server | **Ya — rahasia server** |
+| `FIREBASE_PROJECT_ID` | Project ID yang dipakai Firebase Admin | Tidak |
+| `FIREBASE_SERVICE_ACCOUNT_JSON_BASE64` | Kredensial Firebase Admin jika hosting tidak menyediakan ADC | **Ya — rahasia server** |
 
-Atur `PAYMENT_PROOF_API_BASE_URL` di environment hosting Next.js dan redeploy. Jangan simpan secret Supabase di environment browser atau Cloudflare. Sebelum deploy function:
-
-```bash
-firebase functions:secrets:set SUPABASE_SERVICE_ROLE_KEY
-firebase deploy --only functions:paymentProofApi
-```
-
-Firebase CLI meminta nilai `SUPABASE_URL` jika belum dikonfigurasi. Function memakai runtime service account untuk mengakses Firebase Auth dan Firestore; berikan izin Firestore yang diperlukan ke service account tersebut. Jangan kirim atau commit nilai secret. Jika service-role key pernah masuk ke file yang di-commit atau dibagikan, rotasi key itu di Supabase sebelum deployment.
+Hosting dapat memakai Application Default Credentials untuk Firebase Admin; jika demikian, `FIREBASE_SERVICE_ACCOUNT_JSON_BASE64` tidak diperlukan. `FIREBASE_PROJECT_ID` harus sama dengan project ID Firebase client. Jangan commit atau kirim secret. Jika service-role key pernah terekspos, rotasi key di Supabase.
 
 ## Deployment
 
 1. Pastikan bucket `payment-proofs` ada, berstatus private, maksimal 5 MB, dan mengizinkan `image/jpeg`, `image/png`, serta `image/webp`. Migration di atas mengatur nilai tersebut.
-2. Deploy Cloud Function ke project Firebase yang sama dengan Firebase Auth dan Firestore. Function memakai region `asia-southeast1`.
-3. Salin URL hasil deploy ke `PAYMENT_PROOF_API_BASE_URL` pada environment hosting Next.js, lalu redeploy Worker/aplikasi.
-4. Uji unggah dengan customer terautentikasi pada order yang eligible. Storage Firebase tidak perlu diaktifkan untuk fitur bukti ini; Firebase Auth dan Firestore tetap diperlukan.
+2. Pastikan Firebase Admin pada hosting Next.js memakai project yang sama dengan Firebase Auth dan Firestore.
+3. Publikasikan `firestore.rules` agar customer tidak lagi memiliki jalur tulis langsung untuk status/metadata Payment Proof.
+4. Deploy aplikasi Next.js setelah seluruh environment server tersedia.
+5. Uji upload, finalisasi, view, dan delete dengan customer terautentikasi pada order yang eligible. Storage Firebase tidak perlu diaktifkan untuk bukti baru; Firebase Auth dan Firestore tetap diperlukan.
 
 ## Pengujian setelah deploy
 
@@ -69,14 +66,12 @@ Firebase CLI meminta nilai `SUPABASE_URL` jika belum dikonfigurasi. Function mem
 
 | Gejala / kode respons | Kemungkinan penyebab | Tindakan |
 |---|---|---|
-| `401 unauthorized` | Token Firebase hilang, kedaluwarsa, atau tidak valid | Login ulang; pastikan aplikasi mengirim Firebase ID token |
+| `401 unauthorized` | Token hilang, invalid, kedaluwarsa, dicabut, atau ditolak | Pastikan Bearer token berasal dari project Firebase yang sama; login ulang jika token memang invalid |
+| `503 auth-service-unavailable` | Firebase Admin gagal memverifikasi token karena konfigurasi atau layanan | Periksa project ID, ADC/service-account credentials, dan log Next.js server |
 | `403 forbidden` | Bukan pemilik order, role tidak sesuai, atau verifikasi email belum selesai | Periksa role/profil Firestore, UID pemilik order, dan status verifikasi email |
 | `409 order-not-payable` | Status order/metode pembayaran belum memenuhi syarat | Pastikan order siap dan berstatus `diproses`, metode BCA/QRIS, serta belum terverifikasi |
-| `503 payment-api-unavailable` | `PAYMENT_PROOF_API_BASE_URL` kosong atau tidak valid | Pastikan URL Function benar dan redeploy aplikasi |
-| `502 payment-api-unavailable` | Function tidak dapat dijangkau | Periksa status deploy, URL Function, dan log Firebase Functions |
-| `503 auth-service-unavailable` | Verifikasi Firebase token gagal karena layanan/konfigurasi | Periksa Firebase Auth, project target, dan log Cloud Functions |
-| `502 storage-unavailable` atau `storage-credentials-invalid` | Bucket tidak ada, secret Supabase salah, atau Supabase Storage menolak operasi | Pastikan parameter/secret cocok, bucket `payment-proofs` aktif dan private, lalu periksa log Cloud Functions |
+| `500 server-error` | Firebase Admin atau Supabase Admin tidak tersedia di hosting | Periksa environment server dan log Next.js server |
 | Upload jaringan gagal/CORS | Browser gagal mengakses endpoint Supabase atau jaringan terputus | Periksa origin situs, Network tab, dan CORS untuk Supabase Storage; jangan mengubah Firebase Storage CORS untuk fitur ini |
-| Link bukti tidak dapat dibuka | Marker/path Firestore tidak cocok dengan object di bucket atau signed URL kedaluwarsa | Minta link baru dengan membuka ulang bukti; periksa object `bukti-pembayaran/{orderId}/{uid}` dan field order |
+| Link bukti tidak dapat dibuka | Marker/path Firestore tidak cocok dengan object di bucket atau signed URL kedaluwarsa | Minta link baru dengan membuka ulang bukti; periksa object `bukti-pembayaran/{orderId}/{uid}/{uploadId}` dan field order |
 
 Jangan pernah mengubah bucket menjadi public untuk mengatasi kegagalan akses. Gunakan endpoint aplikasi dan signed URL yang berumur pendek.

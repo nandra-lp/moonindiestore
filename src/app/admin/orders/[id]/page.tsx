@@ -276,17 +276,17 @@ function AdminDetailInner() {
       await Promise.allSettled([
         ...tracking.map((t) => deleteDocById(COLLECTIONS.tracking_order, t.id)),
         ...produksi.map((p) => deleteDocById(COLLECTIONS.produksi, p.id)),
-        deletePaymentProofForOrder(
-          order.id,
-          order.bukti_pembayaran_url,
-          order.bukti_pembayaran_path,
-          firebaseUser
-        ),
         ...detail.map(async (d) => {
           await hapusFileStorage(d.desain_path).catch(() => {});
           await deleteDocById(COLLECTIONS.detail_order, d.id);
         }),
       ]);
+      await deletePaymentProofForOrder(
+        order.id,
+        order.bukti_pembayaran_url,
+        order.bukti_pembayaran_path,
+        firebaseUser
+      );
       await deleteDocById(COLLECTIONS.orders, order.id);
       router.push("/admin");
     } catch (err) {

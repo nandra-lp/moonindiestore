@@ -4,22 +4,21 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
-  CircleDollarSign,
   Search,
-  ShoppingBag,
-  TrendingUp,
 } from "lucide-react";
 import { RequireRole } from "@/components/AuthGuard";
 import { DashboardShell } from "@/components/dashboard/Shell";
+import { OwnerIncomeOverview } from "@/components/dashboard/OwnerIncomeOverview";
 import {
   listEstimasiRecent,
   listOrdersByEstimasiIds,
+  listOrdersRecent,
   type WithDocId,
 } from "@/lib/db";
 import { usePelangganMap, useProdukMap } from "@/hooks/useLookup";
 import { formatRupiah, formatTanggal } from "@/lib/estimasi";
 import type { Order, PerkiraanHarga } from "@/types/firestore";
-import { BackLink, Badge, Card, PageHeader, Stat } from "@/components/ui";
+import { BackLink, Badge, Card, PageHeader } from "@/components/ui";
 
 type EstimateFilter = "all" | "open" | "converted";
 
@@ -36,6 +35,7 @@ function groupOrdersByEstimate(orders: WithDocId<Order>[]) {
 
 function OwnerEstimasiInner() {
   const [rows, setRows] = useState<WithDocId<PerkiraanHarga>[]>([]);
+  const [recentOrders, setRecentOrders] = useState<WithDocId<Order>[]>([]);
   const [ordersByEstimate, setOrdersByEstimate] = useState<
     Record<string, WithDocId<Order>[]>
   >({});
@@ -56,11 +56,15 @@ function OwnerEstimasiInner() {
       setError(null);
       try {
         const estimates = await listEstimasiRecent(50);
-        const orders = await listOrdersByEstimasiIds(estimates.map((row) => row.id));
+        const [orders, recentOrderRows] = await Promise.all([
+          listOrdersByEstimasiIds(estimates.map((row) => row.id)),
+          listOrdersRecent(50),
+        ]);
         if (!active) return;
         setPage(1);
         setRows(estimates);
         setOrdersByEstimate(groupOrdersByEstimate(orders));
+        setRecentOrders(recentOrderRows);
       } catch {
         if (active) setError("Data estimasi pendapatan gagal dimuat. Coba muat ulang.");
       } finally {
@@ -83,26 +87,6 @@ function OwnerEstimasiInner() {
       ),
     [ordersByEstimate]
   );
-
-  const metrics = useMemo(() => {
-    const estimatedValue = rows.reduce((sum, row) => sum + (row.total_estimasi || 0), 0);
-    const pendingValue = rows.reduce(
-      (sum, row) => sum + (convertedIds.has(row.id) ? 0 : row.total_estimasi || 0),
-      0
-    );
-    const relatedOrders = Object.values(ordersByEstimate).flat();
-    const activeOrderValue = relatedOrders
-      .filter((order) => order.status_order !== "dibatalkan")
-      .reduce((sum, order) => sum + (order.total_harga || 0), 0);
-
-    return {
-      estimatedValue,
-      pendingValue,
-      activeOrderValue,
-      convertedCount: convertedIds.size,
-      conversionRate: rows.length ? Math.round((convertedIds.size / rows.length) * 100) : 0,
-    };
-  }, [rows, ordersByEstimate, convertedIds]);
 
   const filteredRows = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase("id-ID");
@@ -131,8 +115,8 @@ function OwnerEstimasiInner() {
   const visibleRows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const counts = {
     all: rows.length,
-    open: rows.length - metrics.convertedCount,
-    converted: metrics.convertedCount,
+    open: rows.length - convertedIds.size,
+    converted: convertedIds.size,
   };
 
   return (
@@ -162,52 +146,12 @@ function OwnerEstimasiInner() {
         </Card>
       ) : (
         <>
-          {loading ? (
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-hidden="true">
-              {Array.from({ length: 4 }, (_, index) => (
-                <div
-                  key={index}
-                  className="h-28 animate-pulse rounded-2xl border border-zinc-200 bg-white"
-                />
-              ))}
-            </div>
-          ) : (
-            <>
-              <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <Stat
-                  label="Nilai estimasi"
-                  value={formatRupiah(metrics.estimatedValue)}
-                  accent="blue"
-                  icon={<CircleDollarSign className="h-4 w-4" aria-hidden="true" />}
-                />
-                <Stat
-                  label="Potensi tanpa pesanan aktif"
-                  value={formatRupiah(metrics.pendingValue)}
-                  accent="yellow"
-                  icon={<ShoppingBag className="h-4 w-4" aria-hidden="true" />}
-                />
-                <Stat
-                  label="Nilai pesanan non-batal"
-                  value={formatRupiah(metrics.activeOrderValue)}
-                  accent="pink"
-                  icon={<TrendingUp className="h-4 w-4" aria-hidden="true" />}
-                />
-                <Stat
-                  label="Estimasi jadi pesanan"
-                  value={`${metrics.conversionRate}%`}
-                  accent="blue"
-                  icon={<ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
-                />
-              </div>
-
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-                <p>Ringkasan dari maksimal 50 estimasi terbaru.</p>
-                <p>
-                  {metrics.convertedCount} dari {rows.length} estimasi terhubung ke pesanan aktif
-                </p>
-              </div>
-            </>
-          )}
+          <OwnerIncomeOverview
+            estimates={rows}
+            orders={recentOrders}
+            convertedEstimateIds={convertedIds}
+            loading={loading}
+          />
 
           <section aria-label="Daftar estimasi pendapatan" className="mt-8">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

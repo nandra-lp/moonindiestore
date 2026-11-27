@@ -126,9 +126,9 @@ Run this from the repository root with Google Cloud CLI authenticated to the Fir
 
 Only customer payment proofs use Supabase Storage. Product images, custom designs, and all other Firebase Storage uploads remain unchanged.
 
-1. Create a Supabase project. Configure `SUPABASE_URL` as a Firebase Functions parameter and `SUPABASE_SERVICE_ROLE_KEY` as a Firebase Secret. `NEXT_PUBLIC_SUPABASE_ANON_KEY` remains a public client variable; never expose the service-role key with a `NEXT_PUBLIC_` prefix.
-2. Deploy the `paymentProofApi` Firebase Cloud Function (`firebase deploy --only functions:paymentProofApi`). Set the `SUPABASE_SERVICE_ROLE_KEY` secret first with `firebase functions:secrets:set SUPABASE_SERVICE_ROLE_KEY`, and provide `SUPABASE_URL` when prompted. The function uses the Firebase runtime service account to verify tokens and access Firestore; grant it the required Firestore permissions. Do not copy Firebase Admin credentials or the Supabase service-role key into Cloudflare.
-3. Set `PAYMENT_PROOF_API_BASE_URL` in the Next.js hosting environment to the deployed function URL. This server-side proxy forwards the Firebase ID token; the Cloud Function verifies the token and checks the user's role and order ownership.
+1. Configure `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` in the **Next.js server environment**. The service-role key must never use a `NEXT_PUBLIC_` prefix or be sent to the browser. `NEXT_PUBLIC_SUPABASE_ANON_KEY` is only used for browser uploads with a server-issued signed upload URL.
+2. Configure Firebase Admin to use the same project as Firebase Auth and Firestore. Use the hosting runtime's Application Default Credentials, or set `FIREBASE_SERVICE_ACCOUNT_JSON_BASE64` as a server-only secret. `FIREBASE_PROJECT_ID` should match `NEXT_PUBLIC_FIREBASE_PROJECT_ID`.
+3. The Next.js Route Handlers verify the Firebase ID token, enforce role/ownership and order state, and issue Supabase signed URLs. After the browser upload completes, a second authenticated Route Handler verifies the stored object and updates Firestore. The old `paymentProofApi` Cloud Function is not used by the current Next.js client.
 4. Link the Supabase CLI to the project and create the private, size- and MIME-restricted bucket:
 
    ```bash
@@ -138,7 +138,7 @@ Only customer payment proofs use Supabase Storage. Product images, custom design
    ```
 
    This applies `supabase/migrations/20261110220000_create_private_payment_proofs_bucket.sql`. The bucket is private; the application server issues short-lived upload and download URLs after checking the Firebase user's role and order ownership.
-5. Redeploy the Next.js app after setting `PAYMENT_PROOF_API_BASE_URL`. New proofs go to Supabase; existing Firebase proof links continue to work.
+5. Publish the Firestore rules after removing client-side payment-proof status writes, then deploy the Next.js app with the server environment configured. No Cloud Function URL is needed by the current client. New proofs go to Supabase; existing Firebase proof links continue to work through authenticated application routes.
 
 ### 4. Run the development server
 

@@ -4,10 +4,7 @@ import { useState, type MouseEvent } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { Image as ImageIcon, X, Download, ExternalLink } from "lucide-react";
 import { Dialog } from "@/components/ui";
-import {
-  getPaymentProofSignedUrl,
-  SUPABASE_PAYMENT_PROOF_MARKER,
-} from "@/lib/payment-proof-client";
+import { getPaymentProofSignedUrl } from "@/lib/payment-proof-client";
 
 export function PaymentProofViewer({
   orderId,
@@ -26,17 +23,12 @@ export function PaymentProofViewer({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isSupabaseProof = proofUrl === SUPABASE_PAYMENT_PROOF_MARKER;
-  const isPublicUrl = Boolean(proofUrl) && !isSupabaseProof;
-
   async function handleOpen(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     setError(null);
     setSignedUrl(null);
     setLoading(true);
     setIsOpen(true);
-
-    if (!isSupabaseProof) return;
 
     try {
       if (!firebaseUser) {
@@ -61,48 +53,6 @@ export function PaymentProofViewer({
 
   if (!proofUrl) return null;
 
-  // Bukti publik (Firebase Storage lama) — tampilkan langsung tanpa signed URL.
-  if (isPublicUrl) {
-    return (
-      <Dialog open={isOpen} onOpenChange={handleClose}>
-        <div className="flex flex-col gap-4">
-          <div className="flex items-start justify-between">
-            <h3 className="text-lg font-semibold text-ink">Bukti Pembayaran</h3>
-            <button
-              onClick={handleClose}
-              className="rounded-lg p-2 text-zinc-400 hover:bg-zinc-100 hover:text-ink transition"
-              aria-label="Tutup"
-            >
-              <X className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-          <div className="rounded-xl border border-zinc-200 bg-zinc-50 flex items-center justify-center min-h-[300px]">
-            {/* eslint-disable-next-line @next/next/no-img-element -- URL Storage dinamis */}
-            <img src={proofUrl} alt="Bukti pembayaran" className="max-w-full max-h-[60vh] object-contain" />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <a
-              href={proofUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-full border border-moon-ink/25 px-4 py-1.5 text-sm font-medium text-moon-ink transition hover:border-moon-blue hover:text-moon-blue"
-            >
-              <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              Buka di tab baru
-            </a>
-            <button
-              onClick={handleClose}
-              className="rounded-full bg-moon-pink px-4 py-1.5 text-sm font-medium text-white transition hover:brightness-95"
-            >
-              Tutup
-            </button>
-          </div>
-        </div>
-      </Dialog>
-    );
-  }
-
-  // Bukti Supabase (privak) — butuh signed URL dari server sebelum ditampilkan.
   return (
     <>
       <button

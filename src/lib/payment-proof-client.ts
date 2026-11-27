@@ -100,7 +100,6 @@ export async function uploadBuktiPembayaran(
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", result.signedUrl);
     xhr.setRequestHeader("apikey", apiKey);
-    xhr.setRequestHeader("x-upsert", "true");
     xhr.setRequestHeader("Content-Type", file.type);
     xhr.timeout = 300_000;
     xhr.upload.onprogress = (event) => {
@@ -157,6 +156,25 @@ export async function getPaymentProofSignedUrl(orderId: string, user: FirebaseUs
   return body.url;
 }
 
+export async function finalizePaymentProof(
+  orderId: string,
+  path: string,
+  user: FirebaseUser
+) {
+  const token = await getIdToken(user);
+  const response = await fetchPaymentProofApi(`/api/payment-proofs/${encodeURIComponent(orderId)}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ path }),
+  });
+  if (!response.ok) {
+    throw await getApiError(response, "Tidak dapat menyimpan status bukti pembayaran.");
+  }
+}
+
 export async function deleteSupabasePaymentProof(orderId: string, user: FirebaseUser) {
   const token = await getIdToken(user);
   const response = await fetchPaymentProofApi(`/api/payment-proofs/${encodeURIComponent(orderId)}`, {
@@ -172,11 +190,11 @@ export async function deletePaymentProofForOrder(
   proofPath: string | null | undefined,
   user: FirebaseUser | null
 ) {
-  if (!proofPath) return;
   if (proofUrl === SUPABASE_PAYMENT_PROOF_MARKER) {
     if (!user) throw new Error("Sesi login berakhir. Silakan login kembali.");
     await deleteSupabasePaymentProof(orderId, user);
     return;
   }
+  if (!proofPath) return;
   await hapusFileStorage(proofPath);
 }

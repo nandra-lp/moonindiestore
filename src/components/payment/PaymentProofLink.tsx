@@ -2,28 +2,21 @@
 
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { useAuth } from "@/context/AuthContext";
-import {
-  getPaymentProofSignedUrl,
-  SUPABASE_PAYMENT_PROOF_MARKER,
-} from "@/lib/payment-proof-client";
+import { getPaymentProofSignedUrl } from "@/lib/payment-proof-client";
 
 export function PaymentProofLink({
   orderId,
-  proofUrl,
   className,
   children,
 }: {
   orderId: string;
-  proofUrl: string;
   className: string;
   children: ReactNode;
 }) {
   const { firebaseUser } = useAuth();
   const [error, setError] = useState<string | null>(null);
-  const isSupabaseProof = proofUrl === SUPABASE_PAYMENT_PROOF_MARKER;
 
   async function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    if (!isSupabaseProof) return;
     event.preventDefault();
     setError(null);
     const proofWindow = window.open("about:blank", "_blank");
@@ -43,7 +36,7 @@ export function PaymentProofLink({
   return (
     <span>
       <a
-        href={isSupabaseProof ? "#" : proofUrl}
+        href="#"
         target="_blank"
         rel="noopener noreferrer"
         onClick={handleClick}

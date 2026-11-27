@@ -263,18 +263,6 @@ export async function updateOrderStatusWithTracking(
   await batch.commit();
 }
 
-export async function submitPaymentProof(
-  id_order: string,
-  proof: { url: string; path: string }
-) {
-  await updateDoc(doc(db, COLLECTIONS.orders, id_order), {
-    status_pembayaran: "bukti_dikirim",
-    bukti_pembayaran_url: proof.url,
-    bukti_pembayaran_path: proof.path,
-    updatedAt: serverTimestamp(),
-  });
-}
-
 export async function verifyOrderPayment(id_order: string) {
   const batch = writeBatch(db);
   const orderRef = doc(db, COLLECTIONS.orders, id_order);

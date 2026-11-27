@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calculator, ArrowRight } from "lucide-react";
+import { Calculator } from "lucide-react";
 import { RequireRole } from "@/components/AuthGuard";
 import { DashboardShell } from "@/components/dashboard/Shell";
 import {
@@ -9,11 +9,10 @@ import {
   EmptyCard,
   FilterPills,
   OrderCard,
-  SectionHead,
   StatLink,
 } from "@/components/dashboard/widgets";
 import { RevenueChart } from "@/components/dashboard/RevenueChart";
-import { PrimaryLink, Stat } from "@/components/ui";
+import { Stat } from "@/components/ui";
 import { listDetailByOrderIds, subscribeOrdersRecent, type WithDocId } from "@/lib/db";
 import { ringkasNamaProduk, usePelangganMap, useProdukMap } from "@/hooks/useLookup";
 import { formatRupiah, formatTanggal } from "@/lib/estimasi";
@@ -78,84 +77,102 @@ function OwnerInner() {
         desc="Read-only. Untuk update produksi, hubungi admin."
       />
 
-      {/* Ringkasan statistik */}
-      <div className="mt-6 grid gap-4 sm:grid-cols-3 sm:gap-5">
-        <Stat
-          label="Omzet (non-batal)"
-          value={formatRupiah(omzet)}
-          accent="blue"
-        />
-        <Stat label="Order terpantau" value={orders.length} accent="yellow" />
-        <StatLink
-          href="/owner/estimasi"
-          label="Estimasi pendapatan"
-          value="Lihat"
-          accent="pink"
-          icon={Calculator}
-        />
-      </div>
+      <section aria-label="Ringkasan dashboard" className="mt-6">
+        <div className="grid gap-4 md:grid-cols-3 md:gap-5">
+          <Stat
+            label="Omzet (non-batal)"
+            value={formatRupiah(omzet)}
+            accent="blue"
+          />
+          <Stat label="Order terpantau" value={orders.length} accent="yellow" />
+          <StatLink
+            href="/owner/estimasi"
+            label="Estimasi pendapatan"
+            value="Lihat"
+            accent="pink"
+            icon={Calculator}
+          />
+        </div>
+      </section>
 
-      {/* Grafik pemasukan */}
       <RevenueChart orders={orders} loading={!loaded} />
 
-      {/* Daftar order terbaru */}
-      <div className="mt-8 flex items-center justify-between">
-        <SectionHead title="Order terbaru — klik untuk melihat detail" />
-        <PrimaryLink href="/owner">
-          Semua order <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
-        </PrimaryLink>
-      </div>
-      <div className="mt-3">
-        <FilterPills
-          options={FILTERS}
-          value={filter}
-          counts={counts}
-          onChange={setFilter}
-        />
-      </div>
+      <section aria-labelledby="owner-orders-heading" className="mt-8">
+        <div className="flex flex-col gap-3 border-b border-zinc-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2
+              id="owner-orders-heading"
+              className="text-lg font-bold tracking-tight text-moon-ink sm:text-xl"
+            >
+              Order terbaru
+            </h2>
+            <p className="mt-1 text-sm text-zinc-500">
+              Maksimal 50 pesanan terakhir. Pilih pesanan untuk melihat detail.
+            </p>
+          </div>
+          <p className="text-sm font-medium text-zinc-500">
+            {filtered.length} dari {orders.length} order
+          </p>
+        </div>
 
-      {!loaded ? (
-        <div className="mt-6 grid gap-4 sm:gap-5 sm:grid-cols-3 lg:grid-cols-4" aria-hidden="true">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="rounded-2xl border border-zinc-200 bg-white p-5">
-              <div className="h-4 w-3/4 rounded-full bg-moon-yellow/20 animate-pulse" />
-              <div className="mt-3 h-3 w-1/2 rounded-full bg-zinc-100 animate-pulse" />
-              <div className="mt-4 h-3 w-full rounded-full bg-zinc-100 animate-pulse" />
-              <div className="mt-2 h-10 w-full rounded-xl bg-zinc-100 animate-pulse" />
-              <div className="mt-3 h-3 w-1/3 rounded-full bg-zinc-100 animate-pulse" />
-            </div>
-          ))}
-          <span className="sr-only">Memuat order…</span>
+        <div className="mt-4">
+          <FilterPills
+            options={FILTERS}
+            value={filter}
+            counts={counts}
+            onChange={setFilter}
+          />
         </div>
-      ) : (
-        <div className="mt-6 grid gap-4 sm:gap-5 sm:grid-cols-3 lg:grid-cols-4">
-          {filtered.map((o) => (
-            <OrderCard
-              key={o.id}
-              href={`/owner/orders/${o.id}`}
-              title={namaPelanggan[o.id_pelanggan] ?? "Memuat…"}
-              status={o.status_order}
-              paymentStatus={o.status_pembayaran}
-              summary={`${ringkasNamaProduk(ringkasan[o.id], namaProduk)} · #${o.id.slice(0, 8)}`}
-              dateLabel="Dipesan pada"
-              date={formatTanggal(o.tgl_order)}
-              totalLabel="Total Harga"
-              total={formatRupiah(o.total_harga)}
-            />
-          ))}
-          {filtered.length === 0 && (
-            <div className="col-span-full">
-              <EmptyCard>
-                {orders.length === 0 ? (
-                  <>Belum ada order.</>
-                ) : (
-                  <>Tidak ada order berstatus “{filter}”.</>
-                )}
-              </EmptyCard>
-            </div>
-          )}
-        </div>
-      )}
+
+        {!loaded ? (
+          <div
+            className="mt-5 grid gap-4 lg:grid-cols-2 xl:grid-cols-3"
+            aria-hidden="true"
+          >
+            {Array.from({ length: 6 }, (_, index) => (
+              <div
+                key={index}
+                className="rounded-2xl border border-zinc-200 bg-white p-5"
+              >
+                <div className="h-4 w-3/4 animate-pulse rounded-full bg-moon-yellow/20" />
+                <div className="mt-3 h-3 w-1/2 animate-pulse rounded-full bg-zinc-100" />
+                <div className="mt-4 h-3 w-full animate-pulse rounded-full bg-zinc-100" />
+                <div className="mt-2 h-10 w-full animate-pulse rounded-xl bg-zinc-100" />
+                <div className="mt-3 h-3 w-1/3 animate-pulse rounded-full bg-zinc-100" />
+              </div>
+            ))}
+            <span className="sr-only">Memuat order…</span>
+          </div>
+        ) : (
+          <div className="mt-5 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+            {filtered.map((o) => (
+              <OrderCard
+                key={o.id}
+                href={`/owner/orders/${o.id}`}
+                title={namaPelanggan[o.id_pelanggan] ?? "Memuat…"}
+                status={o.status_order}
+                paymentStatus={o.status_pembayaran}
+                summary={`${ringkasNamaProduk(ringkasan[o.id], namaProduk)} · #${o.id.slice(0, 8)}`}
+                dateLabel="Dipesan pada"
+                date={formatTanggal(o.tgl_order)}
+                totalLabel="Total Harga"
+                total={formatRupiah(o.total_harga)}
+              />
+            ))}
+            {filtered.length === 0 && (
+              <div className="col-span-full">
+                <EmptyCard>
+                  {orders.length === 0 ? (
+                    <>Belum ada order.</>
+                  ) : (
+                    <>Tidak ada order berstatus “{filter}”.</>
+                  )}
+                </EmptyCard>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </DashboardShell>
   );
 }
