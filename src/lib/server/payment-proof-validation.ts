@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { DecodedIdToken } from "firebase-admin/auth";
 import {
   FieldValue,
+  Timestamp,
   type DocumentData,
   type DocumentSnapshot,
 } from "firebase-admin/firestore";
@@ -84,6 +85,16 @@ function getErrorCode(cause: unknown) {
 
 function codedError(message: string, code: string) {
   return Object.assign(new Error(message), { code });
+}
+
+function sanitizePaymentProofFileName(value: string) {
+  const fileName = value
+    .split(/[\\/]/)
+    .pop()
+    ?.replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+    .trim();
+
+  return fileName && fileName.length <= 255 ? fileName : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -252,7 +263,8 @@ export async function finalizePaymentProof(
   orderId: string,
   uid: string,
   emailVerified: boolean,
-  uploadPath: string
+  uploadPath: string,
+  uploadedFileName: string
 ): Promise<OperationResult> {
   if (!ORDER_ID_PATTERN.test(orderId)) {
     return {
@@ -268,6 +280,15 @@ export async function finalizePaymentProof(
       status: 400,
       code: "invalid-proof-path",
       error: "Path bukti pembayaran tidak valid.",
+    };
+  }
+  const fileName = sanitizePaymentProofFileName(uploadedFileName);
+  if (!fileName) {
+    return {
+      ok: false,
+      status: 400,
+      code: "invalid-proof-name",
+      error: "Nama file bukti pembayaran tidak valid.",
     };
   }
 
@@ -312,6 +333,15 @@ export async function finalizePaymentProof(
       error: "Format atau ukuran file bukti tidak valid.",
     };
   }
+  const uploadedAt = file?.created_at ? new Date(file.created_at) : null;
+  if (!uploadedAt || Number.isNaN(uploadedAt.getTime())) {
+    return {
+      ok: false,
+      status: 409,
+      code: "invalid-stored-file",
+      error: "Waktu unggah file tidak dapat diverifikasi.",
+    };
+  }
 
   const db = await requireAdminDb();
   const orderRef = db.collection(COLLECTIONS.orders).doc(orderId);
@@ -341,6 +371,10 @@ export async function finalizePaymentProof(
       status_pembayaran: "bukti_dikirim",
       bukti_pembayaran_url: PAYMENT_PROOF_URL_MARKER,
       bukti_pembayaran_path: uploadPath,
+      bukti_pembayaran_nama_file: fileName,
+      bukti_pembayaran_mime_type: metadata.mimetype,
+      bukti_pembayaran_ukuran_byte: metadata.size,
+      bukti_pembayaran_waktu_upload: Timestamp.fromDate(uploadedAt),
       updatedAt: FieldValue.serverTimestamp(),
     });
     return { ok: true };
@@ -490,6 +524,10 @@ export async function deletePaymentProof(
           : "menunggu",
       bukti_pembayaran_url: FieldValue.delete(),
       bukti_pembayaran_path: FieldValue.delete(),
+      bukti_pembayaran_nama_file: FieldValue.delete(),
+      bukti_pembayaran_mime_type: FieldValue.delete(),
+      bukti_pembayaran_ukuran_byte: FieldValue.delete(),
+      bukti_pembayaran_waktu_upload: FieldValue.delete(),
       ...(order.status_pembayaran === "terverifikasi"
         ? {}
         : { waktu_pembayaran: FieldValue.delete() }),

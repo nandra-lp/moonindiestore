@@ -135,11 +135,13 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       typeof body !== "object" ||
       body === null ||
       !("path" in body) ||
-      typeof body.path !== "string"
+      typeof body.path !== "string" ||
+      !("fileName" in body) ||
+      typeof body.fileName !== "string"
     ) {
       return jsonError(
-        "invalid-proof-path",
-        "Path bukti pembayaran tidak valid.",
+        "invalid-proof-metadata",
+        "Metadata bukti pembayaran tidak valid.",
         400
       );
     }
@@ -148,7 +150,8 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
       orderId,
       decodedToken.uid,
       decodedToken.email_verified === true,
-      body.path
+      body.path,
+      body.fileName
     );
     if (!result.ok) {
       return jsonError(

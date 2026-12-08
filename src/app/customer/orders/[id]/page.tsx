@@ -141,18 +141,23 @@ function DetailInner() {
         uploadedProof?.file === proofFile ? uploadedProof.proof : null;
       if (!proof) {
         setProofStage("preparing");
-      proof = await uploadBuktiPembayaran(
-        proofFile,
-        order.id,
-        firebaseUser,
-        setProofProgress,
-        (status) => setProofStage(status)
-      );
+        proof = await uploadBuktiPembayaran(
+          proofFile,
+          order.id,
+          firebaseUser,
+          setProofProgress,
+          (status) => setProofStage(status)
+        );
         setUploadedProof({ file: proofFile, proof });
       }
 
       setProofStage("saving");
-      await finalizePaymentProof(order.id, proof.path, firebaseUser);
+      await finalizePaymentProof(
+        order.id,
+        proof.path,
+        proofFile.name,
+        firebaseUser
+      );
       setOrder({
         ...order,
         status_pembayaran: "bukti_dikirim",

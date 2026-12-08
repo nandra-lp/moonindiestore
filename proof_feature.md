@@ -15,7 +15,7 @@ Bucket yang digunakan bernama `payment-proofs`. Migration `supabase/migrations/2
    - order tersebut milik pengguna;
    - order berstatus `diproses`, siap diproses, memakai metode BCA/QRIS, dan pembayaran belum terverifikasi.
 4. Server membuat signed upload URL Supabase untuk object key unik `bukti-pembayaran/{orderId}/{firebaseUid}/{uploadId}` tanpa upsert. Browser mengunggah file langsung ke URL tersebut; service-role key tidak pernah dikirim ke browser.
-5. Setelah unggah selesai, aplikasi memanggil Route Handler Next.js dengan Firebase ID token. Server memeriksa objek di bucket, memvalidasi ulang kepemilikan dan status order, lalu menyimpan `status_pembayaran: "bukti_dikirim"`, path objek, dan penanda `supabase:private` ke Firestore. Client tidak dapat mengubah metadata pembayaran langsung.
+5. Setelah unggah selesai, aplikasi memanggil Route Handler Next.js dengan Firebase ID token. Server memeriksa objek di bucket, memvalidasi ulang kepemilikan dan status order, lalu menyimpan status, path, nama file, MIME type, ukuran, dan waktu pembuatan objek ke dokumen order di Firestore. ID dokumen order menjadi referensi transaksi dan `bukti_pembayaran_url` berisi penanda `supabase:private`. Client tidak dapat mengubah metadata pembayaran langsung.
 
 Jika upload berhasil tetapi finalisasi Firestore gagal, file tetap berada di Supabase. Customer dapat mencoba finalisasi kembali tanpa mengunggah ulang selama halaman masih terbuka.
 
@@ -44,6 +44,8 @@ Set variabel berikut di environment aplikasi Next.js. Kredensial server tidak bo
 
 Hosting dapat memakai Application Default Credentials untuk Firebase Admin; jika demikian, `FIREBASE_SERVICE_ACCOUNT_JSON_BASE64` tidak diperlukan. `FIREBASE_PROJECT_ID` harus sama dengan project ID Firebase client. Jangan commit atau kirim secret. Jika service-role key pernah terekspos, rotasi key di Supabase.
 
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` harus tersedia saat build Next.js karena digunakan browser untuk permintaan upload bertanda tangan. `SUPABASE_SERVICE_ROLE_KEY` dan kredensial Firebase Admin hanya boleh tersedia pada runtime server. `cors.json` di root proyek mengatur Firebase Storage untuk file produk/desain; file tersebut tidak mengatur CORS Supabase. Untuk upload bukti langsung dari browser, pastikan origin aplikasi diizinkan oleh konfigurasi CORS proyek Supabase.
+
 ## Deployment
 
 1. Pastikan bucket `payment-proofs` ada, berstatus private, maksimal 5 MB, dan mengizinkan `image/jpeg`, `image/png`, serta `image/webp`. Migration di atas mengatur nilai tersebut.
@@ -58,7 +60,7 @@ Hosting dapat memakai Application Default Credentials untuk Firebase Admin; jika
 - Customer tidak dapat membuat URL unggah untuk order milik pengguna lain.
 - Order yang masih `menunggu`, dibatalkan, belum siap, atau sudah terverifikasi tidak dapat menerima bukti.
 - File >5 MB atau MIME type selain JPG/PNG/WebP ditolak.
-- Setelah unggah, Firestore menyimpan marker `supabase:private`, path object, dan status `bukti_dikirim`.
+- Setelah unggah, Firestore menyimpan marker `supabase:private`, path object, nama file, MIME type, ukuran, waktu unggah dari Supabase Storage, dan status `bukti_dikirim` pada dokumen order yang menjadi referensi transaksi.
 - Customer dan admin/owner yang berhak dapat membuka bukti melalui signed URL; pengguna lain tidak dapat.
 - Gambar produk dan desain custom masih berfungsi memakai Firebase Storage.
 
@@ -71,7 +73,7 @@ Hosting dapat memakai Application Default Credentials untuk Firebase Admin; jika
 | `403 forbidden` | Bukan pemilik order, role tidak sesuai, atau verifikasi email belum selesai | Periksa role/profil Firestore, UID pemilik order, dan status verifikasi email |
 | `409 order-not-payable` | Status order/metode pembayaran belum memenuhi syarat | Pastikan order siap dan berstatus `diproses`, metode BCA/QRIS, serta belum terverifikasi |
 | `500 server-error` | Firebase Admin atau Supabase Admin tidak tersedia di hosting | Periksa environment server dan log Next.js server |
-| Upload jaringan gagal/CORS | Browser gagal mengakses endpoint Supabase atau jaringan terputus | Periksa origin situs, Network tab, dan CORS untuk Supabase Storage; jangan mengubah Firebase Storage CORS untuk fitur ini |
+| Upload jaringan gagal/CORS | Browser gagal mengakses endpoint Supabase atau jaringan terputus | Periksa origin situs, Network tab, dan izin CORS pada proyek Supabase; `cors.json` hanya mengatur Firebase Storage dan tidak memperbaiki CORS Supabase |
 | Link bukti tidak dapat dibuka | Marker/path Firestore tidak cocok dengan object di bucket atau signed URL kedaluwarsa | Minta link baru dengan membuka ulang bukti; periksa object `bukti-pembayaran/{orderId}/{uid}/{uploadId}` dan field order |
 
 Jangan pernah mengubah bucket menjadi public untuk mengatasi kegagalan akses. Gunakan endpoint aplikasi dan signed URL yang berumur pendek.

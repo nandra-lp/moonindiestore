@@ -23,6 +23,9 @@ export function validasiBuktiPembayaran(file: File): string | null {
   if (!TIPE_BUKTI_PEMBAYARAN_OK.includes(file.type)) {
     return "Bukti pembayaran harus berupa gambar JPG, PNG, atau WebP.";
   }
+  if (file.size <= 0) {
+    return "File bukti pembayaran tidak boleh kosong.";
+  }
   if (file.size > MAX_BUKTI_PEMBAYARAN_BYTES) {
     return "Ukuran bukti pembayaran maksimal 5 MB.";
   }
@@ -112,15 +115,26 @@ export async function uploadBuktiPembayaran(
         resolve();
         return;
       }
+      const errorMessage =
+        xhr.status === 413
+          ? "Ukuran file melebihi batas bucket payment-proofs."
+          : xhr.status === 415
+            ? "Bucket payment-proofs menolak format file ini."
+            : `Supabase Storage gagal dengan HTTP ${xhr.status}. Periksa konfigurasi bucket payment-proofs.`;
       reject(
-        Object.assign(new Error("Supabase menolak file bukti pembayaran."), {
-          code: xhr.status === 413 ? "file-too-large" : "storage-upload-failed",
+        Object.assign(new Error(errorMessage), {
+          code:
+            xhr.status === 413
+              ? "file-too-large"
+              : xhr.status === 415
+                ? "unsupported-media-type"
+                : "storage-upload-failed",
         })
       );
     };
     xhr.onerror = () => {
       reject(
-        Object.assign(new Error("Koneksi ke Supabase Storage gagal. Periksa koneksi internet dan CORS bucket payment-proofs."), {
+        Object.assign(new Error("Koneksi ke Supabase Storage gagal. Periksa jaringan dan izin CORS untuk origin aplikasi pada proyek Supabase."), {
           code: "network-request-failed",
         })
       );
@@ -159,6 +173,7 @@ export async function getPaymentProofSignedUrl(orderId: string, user: FirebaseUs
 export async function finalizePaymentProof(
   orderId: string,
   path: string,
+  fileName: string,
   user: FirebaseUser
 ) {
   const token = await getIdToken(user);
@@ -168,7 +183,7 @@ export async function finalizePaymentProof(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ path }),
+    body: JSON.stringify({ path, fileName }),
   });
   if (!response.ok) {
     throw await getApiError(response, "Tidak dapat menyimpan status bukti pembayaran.");
